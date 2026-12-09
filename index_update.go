@@ -149,6 +149,10 @@ func compareMappings(ori, upd *mapping.IndexMappingImpl) error {
 		return fmt.Errorf("default analyser cannot be changed if index dynamic is true")
 	}
 
+	if ori.DefaultIndexAnalyzer != upd.DefaultIndexAnalyzer && upd.IndexDynamic {
+		return fmt.Errorf("default index analyser cannot be changed if index dynamic is true")
+	}
+
 	if ori.DefaultDateTimeParser != upd.DefaultDateTimeParser && upd.IndexDynamic {
 		return fmt.Errorf("default datetime parser cannot be changed if index dynamic is true")
 	}
@@ -231,7 +235,7 @@ func addPathInfo(paths map[string]*pathInfo, name string, mp *mapping.DocumentMa
 			fieldMapInfo: make([]*fieldMapInfo, 0),
 		}
 		pInfo.dynamic = mp.Dynamic && im.IndexDynamic
-		pInfo.analyser = im.AnalyzerNameForPath(name)
+		pInfo.analyser = im.IndexAnalyzerNameForPath(name)
 	}
 
 	pInfo.dynamic = (pInfo.dynamic || mp.Dynamic) && im.IndexDynamic
@@ -303,7 +307,7 @@ func compareAnalysers(oriPaths, updPaths map[string]*pathInfo, ori, upd *mapping
 		for path, info := range paths {
 			for _, fInfo := range info.fieldMapInfo {
 				if fInfo.fieldMapping.Type == "text" {
-					analyzerName := indexMapping.AnalyzerNameForPath(path)
+					analyzerName := indexMapping.IndexAnalyzerNameForPath(path)
 					fInfo.analyzer = analyzerName
 					if val, ok := customAnalyzers[analyzerName]; ok {
 						analyzers[analyzerName] = val
@@ -494,6 +498,9 @@ func compareFieldMapping(original, updated *mapping.FieldMapping) (*index.Update
 	if original.Type == "text" {
 		if original.Analyzer != updated.Analyzer {
 			return nil, fmt.Errorf("analyzer cannot be updated for text fields")
+		}
+		if original.IndexAnalyzer != updated.IndexAnalyzer {
+			return nil, fmt.Errorf("index analyzer cannot be updated for text fields")
 		}
 	}
 	if original.Type == "datetime" {

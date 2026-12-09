@@ -41,13 +41,15 @@ import (
 // are used.  To disable this automatic handling, set
 // Dynamic to false.
 type DocumentMapping struct {
-	Enabled              bool                        `json:"enabled"`
-	Dynamic              bool                        `json:"dynamic"`
-	Properties           map[string]*DocumentMapping `json:"properties,omitempty"`
-	Fields               []*FieldMapping             `json:"fields,omitempty"`
-	Nested               bool                        `json:"nested,omitempty"`
-	DefaultAnalyzer      string                      `json:"default_analyzer,omitempty"`
-	DefaultSynonymSource string                      `json:"default_synonym_source,omitempty"`
+	Enabled               bool                        `json:"enabled"`
+	Dynamic               bool                        `json:"dynamic"`
+	Properties            map[string]*DocumentMapping `json:"properties,omitempty"`
+	Fields                []*FieldMapping             `json:"fields,omitempty"`
+	Nested                bool                        `json:"nested,omitempty"`
+	DefaultAnalyzer       string                      `json:"default_analyzer,omitempty"`
+	DefaultIndexAnalyzer  string                      `json:"default_index_analyzer,omitempty"`
+	DefaultSearchAnalyzer string                      `json:"default_search_analyzer,omitempty"`
+	DefaultSynonymSource  string                      `json:"default_synonym_source,omitempty"`
 
 	// StructTagKey overrides "json" when looking for field names in struct tags
 	StructTagKey string `json:"struct_tag_key,omitempty"`
@@ -59,6 +61,18 @@ func (dm *DocumentMapping) Validate(cache *registry.Cache,
 	var err error
 	if dm.DefaultAnalyzer != "" {
 		_, err := cache.AnalyzerNamed(dm.DefaultAnalyzer)
+		if err != nil {
+			return err
+		}
+	}
+	if dm.DefaultIndexAnalyzer != "" {
+		_, err := cache.AnalyzerNamed(dm.DefaultIndexAnalyzer)
+		if err != nil {
+			return err
+		}
+	}
+	if dm.DefaultSearchAnalyzer != "" {
+		_, err := cache.AnalyzerNamed(dm.DefaultSearchAnalyzer)
 		if err != nil {
 			return err
 		}
@@ -78,6 +92,18 @@ func (dm *DocumentMapping) Validate(cache *registry.Cache,
 	for _, field := range dm.Fields {
 		if field.Analyzer != "" {
 			_, err = cache.AnalyzerNamed(field.Analyzer)
+			if err != nil {
+				return err
+			}
+		}
+		if field.IndexAnalyzer != "" {
+			_, err = cache.AnalyzerNamed(field.IndexAnalyzer)
+			if err != nil {
+				return err
+			}
+		}
+		if field.SearchAnalyzer != "" {
+			_, err = cache.AnalyzerNamed(field.SearchAnalyzer)
 			if err != nil {
 				return err
 			}
@@ -119,6 +145,26 @@ func (dm *DocumentMapping) analyzerNameForPath(path string) string {
 	field := dm.fieldDescribedByPath(path)
 	if field != nil {
 		return field.Analyzer
+	}
+	return ""
+}
+
+// indexAnalyzerNameForPath returns the index-time analyzer configured for
+// the field described by this path.
+func (dm *DocumentMapping) indexAnalyzerNameForPath(path string) string {
+	field := dm.fieldDescribedByPath(path)
+	if field != nil {
+		return field.analyzerNameForIndex()
+	}
+	return ""
+}
+
+// searchAnalyzerNameForPath returns the search-time analyzer configured for
+// the field described by this path.
+func (dm *DocumentMapping) searchAnalyzerNameForPath(path string) string {
+	field := dm.fieldDescribedByPath(path)
+	if field != nil {
+		return field.analyzerNameForSearch()
 	}
 	return ""
 }
@@ -322,6 +368,8 @@ func (dm *DocumentMapping) UnmarshalJSON(data []byte) error {
 	// set defaults for fields which might have been omitted
 	dm.Enabled = true
 	dm.Dynamic = true
+	dm.DefaultIndexAnalyzer = ""
+	dm.DefaultSearchAnalyzer = ""
 
 	var invalidKeys []string
 	for k, v := range tmp {
@@ -343,6 +391,16 @@ func (dm *DocumentMapping) UnmarshalJSON(data []byte) error {
 			}
 		case "default_analyzer":
 			err := util.UnmarshalJSON(v, &dm.DefaultAnalyzer)
+			if err != nil {
+				return err
+			}
+		case "default_index_analyzer":
+			err := util.UnmarshalJSON(v, &dm.DefaultIndexAnalyzer)
+			if err != nil {
+				return err
+			}
+		case "default_search_analyzer":
+			err := util.UnmarshalJSON(v, &dm.DefaultSearchAnalyzer)
 			if err != nil {
 				return err
 			}
@@ -388,6 +446,48 @@ func (dm *DocumentMapping) defaultAnalyzerName(path []string) string {
 			break
 		}
 		if current.DefaultAnalyzer != "" {
+			rv = current.DefaultAnalyzer
+		}
+	}
+	return rv
+}
+
+func (dm *DocumentMapping) defaultIndexAnalyzerName(path []string) string {
+	current := dm
+	rv := current.DefaultIndexAnalyzer
+	if rv == "" {
+		rv = current.DefaultAnalyzer
+	}
+	for _, pathElement := range path {
+		var ok bool
+		current, ok = current.Properties[pathElement]
+		if !ok {
+			break
+		}
+		if current.DefaultIndexAnalyzer != "" {
+			rv = current.DefaultIndexAnalyzer
+		} else if current.DefaultAnalyzer != "" {
+			rv = current.DefaultAnalyzer
+		}
+	}
+	return rv
+}
+
+func (dm *DocumentMapping) defaultSearchAnalyzerName(path []string) string {
+	current := dm
+	rv := current.DefaultSearchAnalyzer
+	if rv == "" {
+		rv = current.DefaultAnalyzer
+	}
+	for _, pathElement := range path {
+		var ok bool
+		current, ok = current.Properties[pathElement]
+		if !ok {
+			break
+		}
+		if current.DefaultSearchAnalyzer != "" {
+			rv = current.DefaultSearchAnalyzer
+		} else if current.DefaultAnalyzer != "" {
 			rv = current.DefaultAnalyzer
 		}
 	}

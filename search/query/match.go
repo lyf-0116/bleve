@@ -131,12 +131,12 @@ func (q *MatchQuery) Searcher(ctx context.Context, i index.IndexReader, m mappin
 	if q.Analyzer != "" {
 		analyzerName = q.Analyzer
 	} else {
-		analyzerName = m.AnalyzerNameForPath(field)
+		analyzerName = analyzerNameForSearch(m, field)
 	}
 	analyzer := m.AnalyzerNamed(analyzerName)
 
 	if analyzer == nil {
-		return nil, fmt.Errorf("no analyzer named '%s' registered", q.Analyzer)
+		return nil, fmt.Errorf("no analyzer named '%s' registered", analyzerName)
 	}
 
 	tokens := analyzer.Analyze([]byte(q.Match))

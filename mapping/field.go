@@ -42,11 +42,22 @@ type FieldMapping struct {
 	Name string `json:"name,omitempty"`
 	Type string `json:"type,omitempty"`
 
-	// Analyzer specifies the name of the analyzer to use for this field.  If
-	// Analyzer is empty, traverse the DocumentMapping tree toward the root and
-	// pick the first non-empty DefaultAnalyzer found. If there is none, use
-	// the IndexMapping.DefaultAnalyzer.
+	// Analyzer specifies the default analyzer to use for this field.  It is
+	// used at index time unless IndexAnalyzer is set, and at search time unless
+	// SearchAnalyzer is set.  If the resulting analyzer name is empty, traverse
+	// the DocumentMapping tree toward the root and pick the first non-empty
+	// analyzer default found. If there is none, use the IndexMapping default.
 	Analyzer string `json:"analyzer,omitempty"`
+
+	// IndexAnalyzer specifies the analyzer to use while indexing this field.
+	// If IndexAnalyzer is empty, Analyzer is used.  IndexAnalyzer allows a
+	// field to use different analysis at index time and search time.
+	IndexAnalyzer string `json:"index_analyzer,omitempty"`
+
+	// SearchAnalyzer specifies the analyzer to use while searching this field.
+	// If SearchAnalyzer is empty, Analyzer is used.  SearchAnalyzer allows a
+	// field to use different analysis at index time and search time.
+	SearchAnalyzer string `json:"search_analyzer,omitempty"`
 
 	// Store indicates whether to store field values in the index. Stored
 	// values can be retrieved from search results using SearchRequest.Fields.
@@ -459,14 +470,31 @@ func (fm *FieldMapping) processGeoShapeInternal(
 }
 
 func (fm *FieldMapping) analyzerForField(path []string, context *walkContext) analysis.Analyzer {
-	analyzerName := fm.Analyzer
+	analyzerName := fm.analyzerNameForIndex()
 	if analyzerName == "" {
-		analyzerName = context.dm.defaultAnalyzerName(path)
+		analyzerName = context.dm.defaultIndexAnalyzerName(path)
 		if analyzerName == "" {
-			analyzerName = context.im.DefaultAnalyzer
+			analyzerName = context.im.DefaultIndexAnalyzer
+			if analyzerName == "" {
+				analyzerName = context.im.DefaultAnalyzer
+			}
 		}
 	}
 	return context.im.AnalyzerNamed(analyzerName)
+}
+
+func (fm *FieldMapping) analyzerNameForIndex() string {
+	if fm.IndexAnalyzer != "" {
+		return fm.IndexAnalyzer
+	}
+	return fm.Analyzer
+}
+
+func (fm *FieldMapping) analyzerNameForSearch() string {
+	if fm.SearchAnalyzer != "" {
+		return fm.SearchAnalyzer
+	}
+	return fm.Analyzer
 }
 
 func getFieldName(pathString string, path []string, fieldMapping *FieldMapping) string {
@@ -504,6 +532,16 @@ func (fm *FieldMapping) UnmarshalJSON(data []byte) error {
 			}
 		case "analyzer":
 			err := util.UnmarshalJSON(v, &fm.Analyzer)
+			if err != nil {
+				return err
+			}
+		case "index_analyzer":
+			err := util.UnmarshalJSON(v, &fm.IndexAnalyzer)
+			if err != nil {
+				return err
+			}
+		case "search_analyzer":
+			err := util.UnmarshalJSON(v, &fm.SearchAnalyzer)
 			if err != nil {
 				return err
 			}

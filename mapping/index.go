@@ -50,6 +50,8 @@ type IndexMappingImpl struct {
 	TypeField             string                      `json:"type_field"`
 	DefaultType           string                      `json:"default_type"`
 	DefaultAnalyzer       string                      `json:"default_analyzer"`
+	DefaultIndexAnalyzer  string                      `json:"default_index_analyzer,omitempty"`
+	DefaultSearchAnalyzer string                      `json:"default_search_analyzer,omitempty"`
 	DefaultDateTimeParser string                      `json:"default_datetime_parser"`
 	DefaultSynonymSource  string                      `json:"default_synonym_source,omitempty"`
 	ScoringModel          string                      `json:"scoring_model,omitempty"`
@@ -183,6 +185,18 @@ func (im *IndexMappingImpl) Validate() error {
 	if err != nil {
 		return err
 	}
+	if im.DefaultIndexAnalyzer != "" {
+		_, err = im.cache.AnalyzerNamed(im.DefaultIndexAnalyzer)
+		if err != nil {
+			return err
+		}
+	}
+	if im.DefaultSearchAnalyzer != "" {
+		_, err = im.cache.AnalyzerNamed(im.DefaultSearchAnalyzer)
+		if err != nil {
+			return err
+		}
+	}
 	_, err = im.cache.DateTimeParserNamed(im.DefaultDateTimeParser)
 	if err != nil {
 		return err
@@ -251,6 +265,8 @@ func (im *IndexMappingImpl) UnmarshalJSON(data []byte) error {
 	im.TypeField = defaultTypeField
 	im.DefaultType = defaultType
 	im.DefaultAnalyzer = defaultAnalyzer
+	im.DefaultIndexAnalyzer = ""
+	im.DefaultSearchAnalyzer = ""
 	im.DefaultDateTimeParser = defaultDateTimeParser
 	im.DefaultField = defaultField
 	im.DefaultMapping = NewDocumentMapping()
@@ -279,6 +295,16 @@ func (im *IndexMappingImpl) UnmarshalJSON(data []byte) error {
 			}
 		case "default_analyzer":
 			err := util.UnmarshalJSON(v, &im.DefaultAnalyzer)
+			if err != nil {
+				return err
+			}
+		case "default_index_analyzer":
+			err := util.UnmarshalJSON(v, &im.DefaultIndexAnalyzer)
+			if err != nil {
+				return err
+			}
+		case "default_search_analyzer":
+			err := util.UnmarshalJSON(v, &im.DefaultSearchAnalyzer)
 			if err != nil {
 				return err
 			}
@@ -419,14 +445,35 @@ func (im *IndexMappingImpl) newWalkContext(doc *document.Document, dm *DocumentM
 	}
 }
 
-// AnalyzerNameForPath attempts to find the best analyzer to use with only a
-// field name will walk all the document types, look for field mappings at the
-// provided path, if one exists and it has an explicit analyzer that is
-// returned.
+// AnalyzerNameForPath attempts to find the best search-time analyzer to use
+// with only a field name.  It walks all the document types, looks for field
+// mappings at the provided path, and returns the explicitly configured
+// search-time analyzer if one exists.
 func (im *IndexMappingImpl) AnalyzerNameForPath(path string) string {
+	return im.SearchAnalyzerNameForPath(path)
+}
+
+// IndexAnalyzerNameForPath attempts to find the best index-time analyzer to
+// use with only a field name.
+func (im *IndexMappingImpl) IndexAnalyzerNameForPath(path string) string {
+	return im.analyzerNameForPath(path, true)
+}
+
+// SearchAnalyzerNameForPath attempts to find the best search-time analyzer to
+// use with only a field name.
+func (im *IndexMappingImpl) SearchAnalyzerNameForPath(path string) string {
+	return im.analyzerNameForPath(path, false)
+}
+
+func (im *IndexMappingImpl) analyzerNameForPath(path string, index bool) string {
 	// first we look for explicit mapping on the field
 	for _, docMapping := range im.TypeMapping {
-		analyzerName := docMapping.analyzerNameForPath(path)
+		var analyzerName string
+		if index {
+			analyzerName = docMapping.indexAnalyzerNameForPath(path)
+		} else {
+			analyzerName = docMapping.searchAnalyzerNameForPath(path)
+		}
 		if analyzerName != "" {
 			return analyzerName
 		}
@@ -436,8 +483,14 @@ func (im *IndexMappingImpl) AnalyzerNameForPath(path string) string {
 	pathMapping, _ := im.DefaultMapping.documentMappingForPath(path)
 	if pathMapping != nil {
 		if len(pathMapping.Fields) > 0 {
-			if pathMapping.Fields[0].Analyzer != "" {
-				return pathMapping.Fields[0].Analyzer
+			var analyzerName string
+			if index {
+				analyzerName = pathMapping.Fields[0].analyzerNameForIndex()
+			} else {
+				analyzerName = pathMapping.Fields[0].analyzerNameForSearch()
+			}
+			if analyzerName != "" {
+				return analyzerName
 			}
 		}
 	}
@@ -446,7 +499,12 @@ func (im *IndexMappingImpl) AnalyzerNameForPath(path string) string {
 	pathDecoded := decodePath(path)
 	for _, docMapping := range im.TypeMapping {
 		if docMapping.Enabled {
-			rv := docMapping.defaultAnalyzerName(pathDecoded)
+			var rv string
+			if index {
+				rv = docMapping.defaultIndexAnalyzerName(pathDecoded)
+			} else {
+				rv = docMapping.defaultSearchAnalyzerName(pathDecoded)
+			}
 			if rv != "" {
 				return rv
 			}
@@ -454,10 +512,22 @@ func (im *IndexMappingImpl) AnalyzerNameForPath(path string) string {
 	}
 	// now the default analyzer for the default mapping
 	if im.DefaultMapping.Enabled {
-		rv := im.DefaultMapping.defaultAnalyzerName(pathDecoded)
+		var rv string
+		if index {
+			rv = im.DefaultMapping.defaultIndexAnalyzerName(pathDecoded)
+		} else {
+			rv = im.DefaultMapping.defaultSearchAnalyzerName(pathDecoded)
+		}
 		if rv != "" {
 			return rv
 		}
+	}
+
+	if index && im.DefaultIndexAnalyzer != "" {
+		return im.DefaultIndexAnalyzer
+	}
+	if !index && im.DefaultSearchAnalyzer != "" {
+		return im.DefaultSearchAnalyzer
 	}
 
 	return im.DefaultAnalyzer

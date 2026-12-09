@@ -191,6 +191,11 @@ mapping := bleve.NewIndexMapping()
 titleMapping := bleve.NewTextFieldMapping()
 titleMapping.Analyzer = "en"  // English analyzer
 
+// Optionally use different analyzers at index time and search time.
+// Both fall back to Analyzer when left empty.
+titleMapping.IndexAnalyzer = "en"
+titleMapping.SearchAnalyzer = "standard"
+
 // Numeric field
 priceMapping := bleve.NewNumericFieldMapping()
 

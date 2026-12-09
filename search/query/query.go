@@ -561,7 +561,7 @@ func ExtractSynonyms(ctx context.Context, m mapping.SynonymMapping, r index.Thes
 	}
 	handleAnalyzer := func(analyzerName, field string) (analysis.Analyzer, error) {
 		if analyzerName == "" {
-			analyzerName = m.AnalyzerNameForPath(field)
+			analyzerName = analyzerNameForSearch(m, field)
 		}
 		analyzer := m.AnalyzerNamed(analyzerName)
 		if analyzer == nil {
